@@ -1,0 +1,28 @@
+# Gradle files
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local machine configuration
+local.properties
+
+# Android Studio / IntelliJ IDEA
+*.iml
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Keystore / signing
+*.jks
+*.keystore
+
+# Logs
+*.log
+*.hprof
+
+# APKs & bundles (attach via Releases instead of committing binaries)
+*.apk
+*.aab
