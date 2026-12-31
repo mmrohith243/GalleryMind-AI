@@ -32,6 +32,7 @@ import com.gallerymind.ai.ui.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,7 +75,9 @@ class GalleryMindViewModel @Inject constructor(
     val scheduleSense: ScheduleSenseEngine,
 ) : ViewModel() {
 
-    val settings: StateFlow<UserSettings> = repository.settings.stateIn(
+    private val _ready = MutableStateFlow(false)
+    val ready = _ready.asStateFlow()
+    val settings: StateFlow<UserSettings> = repository.settings.onEach { _ready.value = true }.stateIn(
         viewModelScope, SharingStarted.Eagerly, UserSettings()
     )
     val profile: StateFlow<UserProfileEntity?> = repository.profile.stateIn(
@@ -259,6 +262,7 @@ class GalleryMindViewModel @Inject constructor(
 
     // --- Gallery & Media ---
     fun syncGallery() = viewModelScope.launch {
+        if (_isSyncingGallery.value) return@launch
         _isSyncingGallery.value = true
         runCatching { repository.syncDeviceGallery() }
         _isSyncingGallery.value = false
@@ -465,10 +469,19 @@ class GalleryMindViewModel @Inject constructor(
     }
 
     // --- Search ---
+    private var searchJob: Job? = null
+
     fun performSearch(query: String) {
         _searchQuery.value = query
-        viewModelScope.launch {
-            _searchResults.value = repository.smartSearch(query)
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _searchResults.value = SmartSearchResults()
+            return
+        }
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(200)
+            val results = repository.smartSearch(query)
+            if (_searchQuery.value == query) _searchResults.value = results
         }
     }
 

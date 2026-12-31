@@ -94,93 +94,23 @@ fun SplashScreen(
     onboardingCompleted: Boolean,
     onNavigateNext: (destinationIsHome: Boolean) -> Unit,
 ) {
-    var visible by remember { mutableStateOf(false) }
-    val pulse by rememberInfiniteTransition(label = "splashPulse").animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "pulseScale"
-    )
-    LaunchedEffect(Unit) {
-        visible = true
-        delay(1400L)
+    LaunchedEffect(onboardingCompleted) {
+        delay(520)
         onNavigateNext(onboardingCompleted)
     }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BrandGradientBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        // 4 concentric transparent circles matching Figma
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = this.center.copy(y = size.height * 0.41f)
-            listOf(112.dp, 178.dp, 244.dp, 310.dp).forEach { radius ->
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.13f),
-                    radius = radius.toPx(),
-                    center = center,
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-            }
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp)
-        ) {
-            Spacer(modifier = Modifier.weight(0.32f))
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(Color(0xFF0B1534), Color(0xFF293481), Color(0xFF513998))
+    )), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = GmIcons.Scan,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .offset(x = 76.dp, y = (-56).dp)
-                        .alpha(0.92f)
-                )
-                Icon(
-                    imageVector = GmIcons.Scan,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .offset(x = (-82).dp, y = 44.dp)
-                        .alpha(0.8f)
-                )
-                GalleryMindLogo(
-                    size = 92.dp,
-                    cornerRadius = 26.dp,
-                    iconSize = 58.dp,
-                    showShadow = false,
-                    modifier = Modifier
-                        .scale(if (visible) pulse else 0.7f)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
-                )
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(124.dp), color = Color(0xFF82F1DA), strokeWidth = 3.dp)
+                GalleryMindLogo(size = 88.dp, cornerRadius = 26.dp, iconSize = 54.dp, showShadow = false)
             }
-            Spacer(Modifier.height(34.dp))
-            Text(
-                text = "GalleryMind AI",
-                style = GmType.SplashTitle,
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.app_tagline),
-                style = GmType.BodyLarge,
-                color = Color.White.copy(alpha = 0.92f),
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.weight(0.45f))
-            LoadingDots(dotColor = Color.White)
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(26.dp))
+            Text("GalleryMind AI", style = GmType.SplashTitle, color = Color.White)
+            Spacer(Modifier.height(8.dp))
+            Text("Photos, plans and reminders", style = GmType.BodyLarge, color = Color(0xFFD5DFFF))
         }
     }
 }

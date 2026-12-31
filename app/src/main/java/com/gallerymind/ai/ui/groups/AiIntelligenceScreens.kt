@@ -351,7 +351,7 @@ fun ContextGuardScreen(
             )
             ActionRow(
                 title = "Hide sensitive previews",
-                subtitle = "Blurs OTPs, IDs & financial cards",
+                subtitle = "Hide thumbnails with faces, contact details or credentials",
                 icon = GmIcons.Shield,
                 toggleChecked = hideSensitivePreviews,
                 onToggleChange = onToggleHideSensitive

@@ -27,15 +27,39 @@ class MainActivity : ComponentActivity() {
     private var deepLinkRoute by mutableStateOf<String?>(null)
     private var deepLinkTargetId by mutableLongStateOf(-1L)
 
+    private var locked by mutableStateOf(true)
+    private var pendingIntent: Intent? = null
+    private val unlock = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) {
+            locked = false
+            handleIntent(pendingIntent)
+            pendingIntent = null
+        }
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations && options(this).getBoolean("lock", false)) locked = true
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
+        locked = options(this).getBoolean("lock", false)
+        if (locked) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        if (savedInstanceState == null) {
+            if (locked) pendingIntent = intent else handleIntent(intent)
+        } else if (locked) pendingIntent = intent
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             GalleryMindTheme(themeMode = settings.themeMode) {
+                val ready by viewModel.ready.collectAsStateWithLifecycle()
+                val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                if (locked) {
+                    LockScreen { unlock.launch(it) }
+                } else if (ready) holder.SaveableStateProvider("gallery") {
                 GalleryMindAppRoot(
                     viewModel = viewModel,
                     initialDeepLinkRoute = deepLinkRoute,
@@ -45,13 +69,15 @@ class MainActivity : ComponentActivity() {
                         deepLinkTargetId = -1L
                     }
                 )
+                }
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent)
+        setIntent(intent)
+        if (locked) pendingIntent = intent else handleIntent(intent)
     }
 
     private fun handleIntent(intent: Intent?) {

@@ -20,9 +20,19 @@ gradlew.bat :backend:run
 
 Server starts on `http://0.0.0.0:8080`. From the Android emulator, connect to `http://10.0.2.2:8080` in **Profile → Settings → Cloud Sync & Optional AI Backend**.
 
+## Run with Docker
+
+```bash
+# Build Docker image
+docker build -t gallerymind-backend -f backend/Dockerfile .
+
+# Run container
+docker run -d -p 8080:8080 --name gallerymind-backend gallerymind-backend
+```
+
 ## Environment Variables
 
-See `.env.example` (never commit real secrets or API keys).
+See [.env.example](.env.example) (never commit real secrets or API keys).
 
 - `PORT` (default `8080`)
 - `HOST` (default `0.0.0.0`)
@@ -35,5 +45,10 @@ See `.env.example` (never commit real secrets or API keys).
 ## Run Backend Tests
 
 ```bash
+# Windows
 gradlew.bat :backend:test
+
+# macOS / Linux
+./gradlew :backend:test
 ```
+

@@ -58,6 +58,7 @@ import java.util.Locale
  */
 @Composable
 fun HomeDashboardScreen(
+    onMind: () -> Unit,
     profile: UserProfileEntity?,
     displayNameFallback: String,
     unreadNotifications: Int,
@@ -197,6 +198,10 @@ fun HomeDashboardScreen(
             )
         }
 
+        item {
+            com.gallerymind.ai.ui.components.ActionRow(title = "Ask Mind AI", icon = GmIcons.Logo,
+                subtitle = "Find scans, check deadlines or review privacy", onClick = onMind)
+        }
         // SnapAction AI Gradient Suggestion Banner
         item {
             GradientSuggestionCard(

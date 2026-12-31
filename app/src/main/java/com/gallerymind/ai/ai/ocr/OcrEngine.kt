@@ -1,5 +1,7 @@
 package com.gallerymind.ai.ai.ocr
 
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import android.content.Context
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
@@ -19,6 +21,7 @@ data class OcrOutput(
     val fullText: String,
     val lines: List<String>,
     val imageLabels: List<String>,
+    val faceCount: Int = 0,
 )
 
 interface OcrEngine {
@@ -34,6 +37,12 @@ class MlKitOcrEngine @Inject constructor(
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 
+    private val faces by lazy {
+        FaceDetection.getClient(FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .build())
+    }
+
     private val imageLabeler by lazy {
         ImageLabeling.getClient(
             ImageLabelerOptions.Builder()
@@ -46,6 +55,7 @@ class MlKitOcrEngine @Inject constructor(
         try {
             val uri = Uri.parse(uriString)
             val inputImage = InputImage.fromFilePath(context, uri)
+            val faceTask = faces.process(inputImage)
             val textResult = textRecognizer.process(inputImage).await()
             val lines = textResult.textBlocks
                 .flatMap { it.lines }
@@ -64,7 +74,8 @@ class MlKitOcrEngine @Inject constructor(
                 OcrOutput(
                     fullText = fullText,
                     lines = lines,
-                    imageLabels = labels
+                    imageLabels = labels,
+                    faceCount = faceTask.await().size
                 )
             )
         } catch (e: SecurityException) {

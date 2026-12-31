@@ -30,6 +30,7 @@ class ContextGuardEngine @Inject constructor() {
     fun scan(text: String): SensitivityReport {
         if (text.isBlank()) return SensitivityReport(false, emptyList())
         val types = mutableSetOf<String>()
+        PrivateFields.detect(text, types)
 
         if (otpRegex.containsMatchIn(text)) types.add("OTP")
         if (panRegex.containsMatchIn(text)) types.add("PAN ID")
@@ -66,7 +67,7 @@ class ContextGuardEngine @Inject constructor() {
     }
 
     fun maskSensitiveText(text: String): String {
-        var result = text
+        var result = PrivateFields.mask(text)
         result = otpRegex.replace(result) { m -> m.value.replace(m.groupValues[1], "••••••") }
         result = panRegex.replace(result, "••••••••••")
         result = cardCandidateRegex.replace(result) { m ->

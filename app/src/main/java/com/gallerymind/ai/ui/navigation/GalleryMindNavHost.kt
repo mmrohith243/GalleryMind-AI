@@ -115,6 +115,7 @@ fun GalleryMindAppRoot(
     val backendStatusText by viewModel.backendStatusText.collectAsStateWithLifecycle()
     val pendingSharedMediaId by viewModel.pendingSharedMediaId.collectAsStateWithLifecycle()
 
+    com.gallerymind.ai.WarmThumbnails(allMedia)
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = Routes.shouldShowBottomBar(currentRoute)
@@ -127,7 +128,8 @@ fun GalleryMindAppRoot(
     }
 
     // Handle Android Share Sheet image -> go straight to AI Scan
-    LaunchedEffect(pendingSharedMediaId) {
+    LaunchedEffect(pendingSharedMediaId, currentRoute == null || currentRoute == Routes.SPLASH, settings.onboardingCompleted) {
+        if (currentRoute == null || currentRoute == Routes.SPLASH || !settings.onboardingCompleted) return@LaunchedEffect
         val mid = pendingSharedMediaId ?: return@LaunchedEffect
         viewModel.consumePendingSharedMedia()
         navController.navigate(Routes.scanning(mid))
@@ -139,7 +141,8 @@ fun GalleryMindAppRoot(
     }
 
     // Handle notification click deep link after onboarding
-    LaunchedEffect(initialDeepLinkRoute, settings.onboardingCompleted) {
+    LaunchedEffect(initialDeepLinkRoute, initialDeepLinkId, settings.onboardingCompleted, currentRoute == null || currentRoute == Routes.SPLASH) {
+        if (currentRoute == null || currentRoute == Routes.SPLASH) return@LaunchedEffect
         val target = initialDeepLinkRoute ?: return@LaunchedEffect
         if (!settings.onboardingCompleted) return@LaunchedEffect
         when (target) {
@@ -169,6 +172,13 @@ fun GalleryMindAppRoot(
         }
     }
 
+    val storageBytes by androidx.compose.runtime.produceState(0L, currentRoute, analysedCount) {
+        if (currentRoute == Routes.PROFILE || currentRoute == Routes.SETTINGS) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                viewModel.getAnalysisStorageBytes()
+            }
+        }
+    }
     val fabRouteBase = currentRoute?.substringBefore("?")?.substringBefore("/")
     Scaffold(
         containerColor = if (fabRouteBase == "photo_viewer") colors.viewerBg else colors.canvas,
@@ -295,6 +305,7 @@ fun GalleryMindAppRoot(
                 // 07 — Home Dashboard
                 composable(Routes.HOME) {
                     HomeDashboardScreen(
+                        onMind = { navController.navigate("mind") },
                         profile = profile,
                         displayNameFallback = settings.displayName,
                         unreadNotifications = unreadNotificationCount,
@@ -302,7 +313,7 @@ fun GalleryMindAppRoot(
                         screenshotCount = screenshotCount,
                         taskStats = taskStats,
                         activeSuggestionCount = activeSuggestionCount,
-                        recentPhotos = allMedia.filter { !it.isScreenshot }.take(3),
+                        recentPhotos = remember(allMedia) { allMedia.asSequence().filterNot { it.isScreenshot }.take(3).toList() },
                         recentScreenshots = screenshots.take(3),
                         analysedMap = analysedMap,
                         evaluatedTasks = evaluatedTasks,
@@ -783,7 +794,7 @@ fun GalleryMindAppRoot(
                         completedTasksCount = taskStats.completed,
                         activeReminderCount = activeReminderCount,
                         mediaStorageBytes = totalMediaSizeBytes,
-                        analysisStorageBytes = remember(analysedCount) { viewModel.getAnalysisStorageBytes() },
+                        analysisStorageBytes = storageBytes,
                         activityLogs = activityLogs,
                         onBack = { navigateTopLevel(BottomTab.HOME) },
                         onEditProfile = { navController.navigate(Routes.WELCOME) },
@@ -793,12 +804,26 @@ fun GalleryMindAppRoot(
                     )
                 }
 
+                composable("mind") {
+                    com.gallerymind.ai.MindScreen(viewModel, { navController.popBackStack() },
+                        { navController.navigate(Routes.snapAction(it)) },
+                        { navController.navigate("review") }, { navController.navigate(Routes.MY_TASKS) })
+                }
+                composable("review") {
+                    com.gallerymind.ai.ReviewScreen(viewModel, { navController.popBackStack() },
+                        { navController.navigate(Routes.snapAction(it)) })
+                }
+                composable("options") {
+                    com.gallerymind.ai.OptionsScreen { navController.popBackStack() }
+                }
+
                 // 30 — Settings
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
+                        onOptions = { navController.navigate("options") },
                         settings = settings,
                         mediaStorageBytes = totalMediaSizeBytes,
-                        analysisStorageBytes = remember(analysedCount) { viewModel.getAnalysisStorageBytes() },
+                        analysisStorageBytes = storageBytes,
                         isLoadingDemo = isLoadingDemo,
                         isSyncingBackend = isSyncingBackend,
                         backendStatusText = backendStatusText,

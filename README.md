@@ -1,3 +1,5 @@
+See [release notes and test steps](RELEASE-1.1.md) for the 1.1 update.
+
 # GalleryMind AI — From Screenshots to Smart Actions
 
 Native Android application built with **Kotlin**, **Jetpack Compose**, **Material Design 3**, **MVVM + Repository Pattern**, **Room (16 entities + 2 FTS4 virtual search tables)**, **DataStore**, **Hilt**, **WorkManager**, **AlarmManager**, **CameraX**, **Coil**, and **bundled offline Google ML Kit OCR & Image Labeling**.

@@ -181,12 +181,14 @@ class GalleryMindRepository @Inject constructor(
     suspend fun syncDeviceGallery(): Int = withContext(Dispatchers.IO) {
         val level = PermissionHelper.getMediaAccessLevel(context)
         if (level == MediaAccessLevel.NONE) return@withContext 0
-        val scanned = mediaStoreScanner.scanDeviceImages()
+        val limit = 500
+        val scanned = mediaStoreScanner.scanDeviceImages(limit)
         if (scanned.isNotEmpty()) {
             mediaDao.insertAll(scanned)
         }
         // Reconcile stale MediaStore rows when user granted full access (never touches PICKER/CAMERA/DEMO)
-        if (level == MediaAccessLevel.FULL && scanned.isNotEmpty()) {
+        // A capped result cannot tell us which older items were removed.
+        if (level == MediaAccessLevel.FULL && scanned.size in 1 until limit) {
             val activeUris = scanned.map { it.contentUri }.toSet()
             val staleIds = mediaDao.getMediaStoreItems()
                 .filter { it.contentUri !in activeUris }
@@ -305,7 +307,10 @@ class GalleryMindRepository @Inject constructor(
         val normalized = snapAction.normalizeText(ocr.fullText)
 
         onProgress(ScanStageProgress(2, "Identifying important information", 0.65f))
-        val sensitivity = contextGuard.scan(normalized)
+        val textReport = contextGuard.scan(normalized)
+        val sensitivity = if (ocr.faceCount == 0) textReport else textReport.copy(
+            hasSensitiveInfo = true, detectedTypes = textReport.detectedTypes + "Face"
+        )
         val extractedKeywords = groupMind.extractKeywords(normalized)
 
         onProgress(ScanStageProgress(3, "Detecting dates and tasks", 0.84f))
@@ -365,6 +370,17 @@ class GalleryMindRepository @Inject constructor(
             )
         }
 
+        if (!skipRecompute && com.gallerymind.ai.options(context).getBoolean("scanAlerts", false)) {
+            runCatching {
+                notificationHelper.postNotification(
+                    notificationId = 0x30000000 or (media.id.toInt() and 0x0fffffff),
+                    channelId = NotificationHelper.CHANNEL_INSIGHTS,
+                    title = "Scan complete", body = "Tap to review your results in GalleryMind.",
+                    route = "snap_action", targetId = media.id, isSensitiveRedacted = true
+                )
+            }
+        }
+
         // Update GroupMind clusters & Revised Notice detection
         if (!skipRecompute) {
             recomputeGroupsAndRevisions(settings)
@@ -381,7 +397,8 @@ class GalleryMindRepository @Inject constructor(
         val candidates = if (mediaIds != null) {
             mediaIds.mapNotNull { mediaDao.getById(it) }
         } else {
-            mediaDao.getScreenshots().filter { analysisDao.getByMediaId(it.id) == null }
+            val cached = analysisDao.analysedIds().toHashSet()
+            mediaDao.getScreenshots().filterNot { it.id in cached }
         }
         var succeeded = 0
         candidates.forEachIndexed { idx, media ->
@@ -393,7 +410,11 @@ class GalleryMindRepository @Inject constructor(
     }
 
     suspend fun updateAnalysisText(mediaId: Long, newText: String) {
-        analysisDao.updateText(mediaId, newText, snapAction.normalizeText(newText))
+        val old = analysisDao.getByMediaId(mediaId) ?: return
+        val normalized = snapAction.normalizeText(newText)
+        val types = contextGuard.scan(normalized).detectedTypes.toMutableSet()
+        if ("Face" in old.sensitiveTypes.split(", ")) types.add("Face")
+        analysisDao.revisePrivacy(mediaId, newText, normalized, types.isNotEmpty(), types.joinToString(", "))
     }
 
     suspend fun dismissSuggestion(mediaId: Long) = analysisDao.dismissSuggestion(mediaId)

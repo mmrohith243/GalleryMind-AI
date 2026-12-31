@@ -59,7 +59,7 @@ object Routes {
         val base = route.substringBefore("?").substringBefore("/")
         return base !in setOf(
             SPLASH, ONBOARD_GALLERY, ONBOARD_ANALYSIS, ONBOARD_REMINDERS,
-            WELCOME, PERMISSIONS, "photo_viewer", "scanning"
+            WELCOME, PERMISSIONS, "photo_viewer", "scanning", "mind", "review", "options"
         )
     }
 

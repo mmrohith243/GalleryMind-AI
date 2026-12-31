@@ -107,6 +107,7 @@ fun SmartGalleryScreen(
     onAddToAlbum: (albumId: Long, mediaIds: List<Long>) -> Unit,
     onRestoreDeleted: (Long) -> Unit,
 ) {
+    val columns = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 112).coerceIn(2, 9)
     val colors = GalleryMindTokens.colors
     var selectionMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<Long>() }
@@ -269,7 +270,7 @@ fun SmartGalleryScreen(
                             onAction = if (!isRecentlyDeleted) onRefreshGallery else null
                         )
                     }
-                    val chunked = itemsInGroup.chunked(3)
+                    val chunked = itemsInGroup.chunked(columns)
                     items(chunked, key = { row -> "row_${row.first().id}" }) { rowItems ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(GalleryMindTokens.GridSpacing),
@@ -299,7 +300,7 @@ fun SmartGalleryScreen(
                                         .aspectRatio(1f)
                                 )
                             }
-                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -419,7 +420,7 @@ fun AlbumsScreen(
             Spacer(Modifier.height(12.dp))
         }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Adaptive(148.dp),
             contentPadding = PaddingValues(
                 start = GalleryMindTokens.ScreenHorizontalPadding,
                 end = GalleryMindTokens.ScreenHorizontalPadding,
@@ -609,7 +610,7 @@ fun ScreenshotsScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Adaptive(104.dp),
                 contentPadding = PaddingValues(
                     start = GalleryMindTokens.ScreenHorizontalPadding,
                     end = GalleryMindTokens.ScreenHorizontalPadding,

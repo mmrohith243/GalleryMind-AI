@@ -146,6 +146,12 @@ interface AlbumDao {
 
 @Dao
 interface AnalysisDao {
+    @Query("SELECT mediaId FROM screenshot_analysis")
+    suspend fun analysedIds(): List<Long>
+
+    @Query("UPDATE screenshot_analysis SET extractedText = :raw, normalizedText = :normalized, hasSensitiveInfo = :sensitive, sensitiveTypes = :types WHERE mediaId = :mediaId")
+    suspend fun revisePrivacy(mediaId: Long, raw: String, normalized: String, sensitive: Boolean, types: String)
+
     @Query("SELECT * FROM screenshot_analysis ORDER BY analysedAt DESC")
     fun observeAll(): Flow<List<ScreenshotAnalysisEntity>>
 

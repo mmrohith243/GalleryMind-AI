@@ -6,7 +6,7 @@
     </style>
 
     <style name="Theme.GalleryMindAI.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/gm_primary_blue</item>
+        <item name="windowSplashScreenBackground">#0B1534</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="postSplashScreenTheme">@style/Theme.GalleryMindAI</item>
     </style>

@@ -373,17 +373,15 @@ fun PhotoThumbnail(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
             )
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(Uri.parse(uri))
-                .crossfade(true)
-                .size(360)
-                .build(),
+        if (!blurSensitive) AsyncImage(
+            model = androidx.compose.runtime.remember(context, uri) {
+                com.gallerymind.ai.thumbnail(context, uri)
+            },
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (blurSensitive) Modifier.blur(18.dp) else Modifier)
+
         )
         if (blurSensitive) {
             Box(

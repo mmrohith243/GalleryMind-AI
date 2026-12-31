@@ -95,7 +95,7 @@ class MediaStoreScanner @Inject constructor(
                     count++
                 }
             }
-        }
+        }.getOrThrow()
         result
     }
 

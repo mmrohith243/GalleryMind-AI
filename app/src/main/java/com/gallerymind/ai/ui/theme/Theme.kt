@@ -18,7 +18,7 @@ import androidx.core.view.WindowCompat
 enum class ThemeMode(val label: String) {
     LIGHT("Light"),
     DARK("Dark"),
-    SYSTEM("System default")
+    SYSTEM("System"), FOREST("Forest"), DUSK("Dusk"), OCEAN("Ocean")
 }
 
 private val LightColorScheme = lightColorScheme(
@@ -81,12 +81,26 @@ fun GalleryMindTheme(
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.LIGHT, ThemeMode.FOREST, ThemeMode.OCEAN -> false
+        ThemeMode.DARK, ThemeMode.DUSK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val gmColors = if (isDark) DarkGalleryMindColors else LightGalleryMindColors
-    val m3Scheme = if (isDark) DarkColorScheme else LightColorScheme
+    val gmColors = when (themeMode) {
+        ThemeMode.FOREST -> LightGalleryMindColors.copy(primaryBlue = Color(0xFF09664C),
+            aiPurple = Color(0xFF427120), canvas = Color(0xFFF1F8F3),
+            tintBlue = Color(0xFFD9F1E5), lavender = Color(0xFFE5F2D8))
+        ThemeMode.OCEAN -> LightGalleryMindColors.copy(primaryBlue = Color(0xFF006685),
+            aiPurple = Color(0xFF116D73), canvas = Color(0xFFEFF9FC),
+            tintBlue = Color(0xFFD3F0FA), lavender = Color(0xFFD6F5F1))
+        ThemeMode.DUSK -> DarkGalleryMindColors.copy(primaryBlue = Color(0xFFC6ACFF),
+            aiPurple = Color(0xFFFFACCC), canvas = Color(0xFF17121F), surface = Color(0xFF271E34),
+            tintBlue = Color(0xFF342748), lavender = Color(0xFF442437))
+        else -> if (isDark) DarkGalleryMindColors else LightGalleryMindColors
+    }
+    val m3Scheme = (if (isDark) DarkColorScheme else LightColorScheme).copy(
+        primary = gmColors.primaryBlue, secondary = gmColors.aiPurple, surface = gmColors.surface,
+        background = gmColors.canvas, primaryContainer = gmColors.tintBlue, secondaryContainer = gmColors.lavender
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {

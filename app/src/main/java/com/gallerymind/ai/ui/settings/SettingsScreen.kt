@@ -40,6 +40,7 @@ import com.gallerymind.ai.ui.theme.ThemeMode
  */
 @Composable
 fun SettingsScreen(
+    onOptions: () -> Unit,
     settings: UserSettings,
     mediaStorageBytes: Long,
     analysisStorageBytes: Long,
@@ -98,18 +99,20 @@ fun SettingsScreen(
             item {
                 SectionHeader(title = "Appearance")
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEach { mode ->
-                        GmFilterChip(
-                            text = mode.label,
-                            selected = settings.themeMode == mode,
-                            onClick = { onSetThemeMode(mode) },
-                            modifier = Modifier.weight(1f)
-                        )
+                ThemeMode.entries.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { mode ->
+                            GmFilterChip(
+                                text = mode.label,
+                                selected = settings.themeMode == mode,
+                                onClick = { onSetThemeMode(mode) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
-
+            item { ActionRow(title = "App lock, cache & alerts", icon = GmIcons.Shield, onClick = onOptions) }
             item { SectionHeader(title = "AI preferences") }
             item {
                 ActionRow(title = "Image analysis", icon = GmIcons.Scan, toggleChecked = settings.imageAnalysisEnabled, onToggleChange = onSetImageAnalysis)
