@@ -222,10 +222,12 @@ fun CalendarScreen(
             onConfirm = {
                 if (newTitle.isNotBlank()) {
                     val start = DateTimeUtils.toEpochMillis(selectedDate, newStartTime)
-                    val end = DateTimeUtils.toEpochMillis(
-                        selectedDate,
-                        if (newEndTime.isAfter(newStartTime)) newEndTime else newStartTime.plusHours(1)
-                    )
+                    val endTimeSafe = when {
+                        newEndTime.isAfter(newStartTime) -> newEndTime
+                        newStartTime.hour >= 23 -> LocalTime.of(23, 59)
+                        else -> newStartTime.plusHours(1)
+                    }
+                    val end = DateTimeUtils.toEpochMillis(selectedDate, endTimeSafe)
                     onAddEvent(
                         EventEntity(
                             title = newTitle.trim(),
@@ -421,12 +423,13 @@ fun ScheduleSenseScreen(
                     onClick = onOpenCalendar
                 )
 
-                val canReschedule = conflict.first.isEvent && conflict.suggestedStartMillis != null && conflict.suggestedEndMillis != null
+                val movableEvent = scheduleSenseEngine.reschedulableEvent(conflict)
+                val canReschedule = movableEvent != null && conflict.suggestedStartMillis != null && conflict.suggestedEndMillis != null
                 PrimaryButton(
                     text = "Reschedule",
                     onClick = {
                         if (canReschedule) {
-                            onRescheduleEvent(conflict.first.id, conflict.suggestedStartMillis!!, conflict.suggestedEndMillis!!)
+                            onRescheduleEvent(movableEvent.id, conflict.suggestedStartMillis!!, conflict.suggestedEndMillis!!)
                             movedMessage = "${conflict.date.format(DateTimeUtils.weekdayDateFormatter)}  •  ${DateTimeUtils.formatHourRange(conflict.suggestedStartMillis, conflict.suggestedEndMillis)}"
                         } else {
                             onOpenCalendar()

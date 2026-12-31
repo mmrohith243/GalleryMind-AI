@@ -225,22 +225,43 @@ class DemoDataGenerator @Inject constructor(
         }
         canvas.drawText(spec.header, 120f, 224f, headerTextPaint)
 
+        val maxTextWidth = width - 240f
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#0F172A")
             textSize = 54f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
+        // Auto-shrink title so long text never clips off the right edge during ML Kit OCR
+        while (titlePaint.measureText(spec.title) > maxTextWidth && titlePaint.textSize > 32f) {
+            titlePaint.textSize -= 2f
+        }
         canvas.drawText(spec.title, 120f, 420f, titlePaint)
 
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1E293B")
-            textSize = 42f
+            textSize = 40f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         var y = 550f
-        spec.bodyLines.forEach { line ->
-            canvas.drawText(line, 120f, y, bodyPaint)
-            y += 74f
+        spec.bodyLines.forEach { rawLine ->
+            val words = rawLine.split(" ")
+            var current = ""
+            words.forEach { word ->
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (bodyPaint.measureText(candidate) <= maxTextWidth) {
+                    current = candidate
+                } else {
+                    if (current.isNotEmpty()) {
+                        canvas.drawText(current, 120f, y, bodyPaint)
+                        y += 66f
+                    }
+                    current = word
+                }
+            }
+            if (current.isNotEmpty()) {
+                canvas.drawText(current, 120f, y, bodyPaint)
+                y += 70f
+            }
         }
 
         val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

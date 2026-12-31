@@ -9,6 +9,8 @@ import com.gallerymind.ai.ai.ocr.OcrEngine
 import com.gallerymind.ai.ai.schedulesense.ScheduleConflict
 import com.gallerymind.ai.ai.schedulesense.ScheduleSenseEngine
 import com.gallerymind.ai.ai.snapaction.SnapActionEngine
+import com.gallerymind.ai.core.network.BackendApiClient
+import com.gallerymind.ai.core.network.BackendHealth
 import com.gallerymind.ai.core.notifications.NotificationHelper
 import com.gallerymind.ai.core.notifications.ReminderScheduler
 import com.gallerymind.ai.core.permissions.MediaAccessLevel
@@ -53,6 +55,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
@@ -103,7 +107,10 @@ class GalleryMindRepository @Inject constructor(
     private val scheduleSense: ScheduleSenseEngine,
     private val reminderScheduler: ReminderScheduler,
     private val notificationHelper: NotificationHelper,
+    private val backendApiClient: BackendApiClient,
 ) {
+    private val recomputeMutex = Mutex()
+
     // --- Flows ---
     val settings: Flow<UserSettings> = preferences.settings
     val profile: Flow<UserProfileEntity?> = userProfileDao.observeProfile()
@@ -172,10 +179,21 @@ class GalleryMindRepository @Inject constructor(
 
     // --- MediaStore & Photo Picker ---
     suspend fun syncDeviceGallery(): Int = withContext(Dispatchers.IO) {
-        if (PermissionHelper.getMediaAccessLevel(context) == MediaAccessLevel.NONE) return@withContext 0
+        val level = PermissionHelper.getMediaAccessLevel(context)
+        if (level == MediaAccessLevel.NONE) return@withContext 0
         val scanned = mediaStoreScanner.scanDeviceImages()
         if (scanned.isNotEmpty()) {
             mediaDao.insertAll(scanned)
+        }
+        // Reconcile stale MediaStore rows when user granted full access (never touches PICKER/CAMERA/DEMO)
+        if (level == MediaAccessLevel.FULL && scanned.isNotEmpty()) {
+            val activeUris = scanned.map { it.contentUri }.toSet()
+            val staleIds = mediaDao.getMediaStoreItems()
+                .filter { it.contentUri !in activeUris }
+                .map { it.id }
+            if (staleIds.isNotEmpty()) {
+                mediaDao.deleteByIds(staleIds)
+            }
         }
         ensureDefaultAlbums()
         scanned.size
@@ -269,6 +287,7 @@ class GalleryMindRepository @Inject constructor(
     // --- OCR + 5 AI Modules Pipeline ---
     suspend fun analyzeMedia(
         mediaId: Long,
+        skipRecompute: Boolean = false,
         onProgress: (ScanStageProgress) -> Unit = {}
     ): Result<ScreenshotAnalysisEntity> = withContext(Dispatchers.IO) {
         val media = mediaDao.getById(mediaId)
@@ -347,7 +366,9 @@ class GalleryMindRepository @Inject constructor(
         }
 
         // Update GroupMind clusters & Revised Notice detection
-        recomputeGroupsAndRevisions(settings)
+        if (!skipRecompute) {
+            recomputeGroupsAndRevisions(settings)
+        }
 
         onProgress(ScanStageProgress(4, "Complete", 1f))
         Result.success(persisted)
@@ -364,9 +385,10 @@ class GalleryMindRepository @Inject constructor(
         }
         var succeeded = 0
         candidates.forEachIndexed { idx, media ->
-            if (analyzeMedia(media.id).isSuccess) succeeded++
+            if (analyzeMedia(media.id, skipRecompute = true).isSuccess) succeeded++
             onItemProgress(idx + 1, candidates.size)
         }
+        if (succeeded > 0) recomputeGroupsAndRevisions()
         succeeded
     }
 
@@ -390,82 +412,99 @@ class GalleryMindRepository @Inject constructor(
 
     // --- GroupMind AI + Revised Notice Detection ---
     suspend fun recomputeGroupsAndRevisions(currentSettings: UserSettings? = null) = withContext(Dispatchers.IO) {
-        val settings = currentSettings ?: preferences.settings.first()
-        val analyses = analysisDao.getAll()
-        val mediaMap = mediaDao.getAllActive().associateBy { it.id }
-        val allTasks = taskDao.getAll()
+        recomputeMutex.withLock {
+            val settings = currentSettings ?: preferences.settings.first()
+            val analyses = analysisDao.getAll()
+            val mediaMap = mediaDao.getAllActive().associateBy { it.id }
+            val allTasks = taskDao.getAll()
 
-        // Preserve user-renamed groups
-        groupDao.clearAutoGroups()
-        val userGroups = groupDao.getAllGroups().filter { it.isUserRenamed }
-        val clusters = groupMind.clusterAnalyses(analyses)
-        clusters.forEach { cluster ->
-            if (userGroups.any { it.name.equals(cluster.suggestedName, ignoreCase = true) }) return@forEach
-            val coverUri = cluster.mediaIds.firstOrNull()?.let { mediaMap[it]?.contentUri }
-            val relatedTaskCount = allTasks.count { task ->
-                task.sourceMediaId in cluster.mediaIds ||
-                    task.title.lowercase().contains(cluster.suggestedName.lowercase().substringBefore(" "))
-            }
-            val groupId = groupDao.insert(
-                SmartGroupEntity(
-                    name = cluster.suggestedName,
-                    keywords = cluster.keywords.joinToString(", "),
-                    coverUri = coverUri,
-                    taskCount = relatedTaskCount,
-                    updatedAt = System.currentTimeMillis()
+            // Preserve user-renamed groups
+            groupDao.clearAutoGroups()
+            val userGroups = groupDao.getAllGroups().filter { it.isUserRenamed }
+            val clusters = groupMind.clusterAnalyses(analyses)
+            clusters.forEach { cluster ->
+                if (userGroups.any { it.name.equals(cluster.suggestedName, ignoreCase = true) }) return@forEach
+                val coverUri = cluster.mediaIds.firstOrNull()?.let { mediaMap[it]?.contentUri }
+                val kwLower = cluster.keywords.map { it.lowercase() }
+                val nameTokens = groupMind.tokenize(cluster.suggestedName)
+                val relatedTaskCount = allTasks.count { task ->
+                    val titleLower = task.title.lowercase()
+                    val titleTokens = groupMind.tokenize(task.title).toSet()
+                    task.sourceMediaId in cluster.mediaIds ||
+                        (cluster.suggestedName.equals("Operating Systems", true) && titleLower.contains("os ")) ||
+                        nameTokens.any { it in titleTokens } ||
+                        kwLower.any { it.length >= 4 && titleLower.contains(it) }
+                }
+                val groupId = groupDao.insert(
+                    SmartGroupEntity(
+                        name = cluster.suggestedName,
+                        keywords = cluster.keywords.joinToString(", "),
+                        coverUri = coverUri,
+                        taskCount = relatedTaskCount,
+                        updatedAt = System.currentTimeMillis()
+                    )
                 )
-            )
-            cluster.mediaIds.forEach { mid ->
-                groupDao.insertCrossRef(GroupMediaCrossRef(groupId, mid, cluster.averageSimilarity))
+                cluster.mediaIds.forEach { mid ->
+                    groupDao.insertCrossRef(GroupMediaCrossRef(groupId, mid, cluster.averageSimilarity))
+                }
             }
-        }
 
-        // Revised Notice detection (when duplicate detection toggle is enabled)
-        if (settings.duplicateDetectionEnabled) {
-            val candidates = groupMind.detectRevisedNotices(analyses)
-            candidates.forEach { cand ->
-                val existing = revisionDao.findPair(cand.originalAnalysis.mediaId, cand.revisedAnalysis.mediaId)
-                if (existing == null) {
-                    val origMedia = mediaMap[cand.originalAnalysis.mediaId] ?: return@forEach
-                    val revMedia = mediaMap[cand.revisedAnalysis.mediaId] ?: return@forEach
-                    val relatedTask = allTasks.firstOrNull {
-                        it.sourceMediaId == origMedia.id ||
-                            (it.title.isNotBlank() && groupMind.textSimilarity(it.title, cand.originalAnalysis.suggestedTitle) >= 0.4)
-                    }
-                    val revId = revisionDao.insert(
-                        DeadlineRevisionEntity(
-                            relatedTaskId = relatedTask?.id,
-                            title = cand.originalAnalysis.suggestedTitle.ifBlank { "Updated Assignment" },
-                            originalMediaId = origMedia.id,
-                            originalMediaUri = origMedia.contentUri,
-                            originalText = cand.originalAnalysis.normalizedText,
-                            originalDeadlineMillis = cand.originalAnalysis.detectedDeadlineMillis ?: return@forEach,
-                            revisedMediaId = revMedia.id,
-                            revisedMediaUri = revMedia.contentUri,
-                            revisedText = cand.revisedAnalysis.normalizedText,
-                            revisedDeadlineMillis = cand.revisedAnalysis.detectedDeadlineMillis ?: return@forEach,
-                            similarityScore = cand.similarityScore,
-                            status = "PENDING"
+            // Revised Notice detection (when duplicate detection toggle is enabled)
+            if (settings.duplicateDetectionEnabled) {
+                val candidates = groupMind.detectRevisedNotices(analyses)
+                candidates.forEach { cand ->
+                    val existing = revisionDao.findPair(cand.originalAnalysis.mediaId, cand.revisedAnalysis.mediaId)
+                    if (existing == null) {
+                        val origMedia = mediaMap[cand.originalAnalysis.mediaId] ?: return@forEach
+                        val revMedia = mediaMap[cand.revisedAnalysis.mediaId] ?: return@forEach
+                        val relatedTask = allTasks.firstOrNull {
+                            it.sourceMediaId == origMedia.id ||
+                                (it.title.isNotBlank() && groupMind.textSimilarity(it.title, cand.originalAnalysis.suggestedTitle) >= 0.4)
+                        }
+                        val isSensitive = cand.originalAnalysis.hasSensitiveInfo || cand.revisedAnalysis.hasSensitiveInfo
+                        val revId = revisionDao.insert(
+                            DeadlineRevisionEntity(
+                                relatedTaskId = relatedTask?.id,
+                                title = cand.originalAnalysis.suggestedTitle.ifBlank { "Updated Assignment" },
+                                originalMediaId = origMedia.id,
+                                originalMediaUri = origMedia.contentUri,
+                                originalText = cand.originalAnalysis.normalizedText,
+                                originalDeadlineMillis = cand.originalAnalysis.detectedDeadlineMillis ?: return@forEach,
+                                revisedMediaId = revMedia.id,
+                                revisedMediaUri = revMedia.contentUri,
+                                revisedText = cand.revisedAnalysis.normalizedText,
+                                revisedDeadlineMillis = cand.revisedAnalysis.detectedDeadlineMillis ?: return@forEach,
+                                similarityScore = cand.similarityScore,
+                                status = "PENDING"
+                            )
                         )
-                    )
-                    notificationDao.insert(
-                        NotificationEntity(
-                            type = "REVISED",
-                            title = "Revised deadline found",
-                            subtitle = "${cand.originalAnalysis.suggestedTitle} • Compare notices",
-                            targetRoute = "revised_notice",
-                            targetId = revId
+                        val (notifTitle, notifBody) = contextGuard.redactForNotification(
+                            "Revised deadline found",
+                            "${cand.originalAnalysis.suggestedTitle} • Compare notices",
+                            isSensitive = isSensitive,
+                            hideEnabled = settings.hideSensitivePreviews
                         )
-                    )
-                    if (settings.deadlineAlertsEnabled) {
-                        notificationHelper.postNotification(
-                            notificationId = 7000 + revId.toInt(),
-                            channelId = NotificationHelper.CHANNEL_INSIGHTS,
-                            title = "Revised deadline found",
-                            body = "${cand.originalAnalysis.suggestedTitle} has an updated date.",
-                            route = "revised_notice",
-                            targetId = revId
+                        notificationDao.insert(
+                            NotificationEntity(
+                                type = "REVISED",
+                                title = notifTitle,
+                                subtitle = notifBody,
+                                targetRoute = "revised_notice",
+                                targetId = revId,
+                                isRedacted = isSensitive && settings.hideSensitivePreviews
+                            )
                         )
+                        if (settings.deadlineAlertsEnabled) {
+                            notificationHelper.postNotification(
+                                notificationId = 7000 + revId.toInt(),
+                                channelId = NotificationHelper.CHANNEL_INSIGHTS,
+                                title = notifTitle,
+                                body = notifBody,
+                                route = "revised_notice",
+                                targetId = revId,
+                                isSensitiveRedacted = isSensitive && settings.hideSensitivePreviews
+                            )
+                        }
                     }
                 }
             }
@@ -547,17 +586,25 @@ class GalleryMindRepository @Inject constructor(
 
     // --- Tasks & Reminders ---
     suspend fun createTask(task: TaskEntity): Long {
-        val id = taskDao.insert(task.copy(createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        val id = taskDao.insert(task.copy(createdAt = now, updatedAt = now))
         activityLogDao.insert(ActivityLogEntity(actionType = "TASK_CREATED", details = task.title))
-        if (task.reminderLabel != "None" && task.dueDateMillis != null) {
-            val triggerAt = deadlineGuard.computeTriggerMillis(task.dueDateMillis, task.reminderLabel)
-            saveReminder(
-                taskId = id,
-                offsetLabel = task.reminderLabel,
-                triggerAtMillis = triggerAt,
-                repeatRule = "Once",
-                notificationsEnabled = true
-            )
+        if (task.reminderLabel != "None" && task.dueDateMillis != null && task.dueDateMillis > now + 60_000L) {
+            val rawTrigger = deadlineGuard.computeTriggerMillis(task.dueDateMillis, task.reminderLabel)
+            val (effectiveLabel, effectiveTrigger) = when {
+                rawTrigger > now + 30_000L -> task.reminderLabel to rawTrigger
+                task.dueDateMillis > now + 15L * 60_000L -> "10 minutes before" to (task.dueDateMillis - 10L * 60_000L)
+                else -> task.reminderLabel to -1L
+            }
+            if (effectiveTrigger > now + 30_000L) {
+                saveReminder(
+                    taskId = id,
+                    offsetLabel = effectiveLabel,
+                    triggerAtMillis = effectiveTrigger,
+                    repeatRule = "Once",
+                    notificationsEnabled = true
+                )
+            }
         }
         return id
     }
@@ -592,6 +639,12 @@ class GalleryMindRepository @Inject constructor(
                     targetId = taskId
                 )
             )
+        } else if (task.reminderLabel != "None" && task.dueDateMillis != null) {
+            // Re-arm future reminder when user reopens a task
+            val triggerAt = deadlineGuard.computeTriggerMillis(task.dueDateMillis, task.reminderLabel)
+            if (triggerAt > System.currentTimeMillis() + 30_000L) {
+                saveReminder(taskId, task.reminderLabel, triggerAt, "Once", true)
+            }
         }
     }
 
@@ -630,18 +683,19 @@ class GalleryMindRepository @Inject constructor(
         reminderDao.getActiveForTask(taskId).forEach { reminderScheduler.cancel(it) }
         reminderDao.cancelForTask(taskId)
 
-        val requestCode = ((taskId * 1000L) + (System.currentTimeMillis() % 999L)).toInt()
         val entity = ReminderEntity(
             taskId = taskId,
             offsetLabel = offsetLabel,
             triggerAtMillis = triggerAtMillis,
             repeatRule = repeatRule,
             notificationsEnabled = notificationsEnabled,
-            requestCode = requestCode
+            requestCode = 0
         )
         val id = reminderDao.insert(entity)
-        val saved = entity.copy(id = id)
-        if (notificationsEnabled) {
+        val uniqueRequestCode = (id.toInt() and 0x0FFFFFFF) + 10_000
+        val saved = entity.copy(id = id, requestCode = uniqueRequestCode)
+        reminderDao.update(saved)
+        if (notificationsEnabled && triggerAtMillis > System.currentTimeMillis() + 30_000L) {
             reminderScheduler.schedule(saved)
         }
         taskDao.getById(taskId)?.let {
@@ -689,17 +743,31 @@ class GalleryMindRepository @Inject constructor(
         searchHistoryDao.upsert(SearchHistoryEntity(query = q, searchedAt = System.currentTimeMillis()))
 
         val ftsToken = q.split(Regex("\\s+"))
+            .map { it.replace(Regex("[^A-Za-z0-9]"), "") }
             .filter { it.isNotBlank() }
-            .joinToString(" ") { it.replace(Regex("[^A-Za-z0-9]"), "") + "*" }
-            .trim()
+            .joinToString(" ") { "$it*" }
 
-        val analyses = runCatching {
+        val analysesByText = runCatching {
             if (ftsToken.isNotBlank()) analysisDao.searchFts(ftsToken) else emptyList()
         }.getOrDefault(emptyList()).ifEmpty { analysisDao.searchLike(q) }
+        val analysesByDate = analysisDao.getAll().filter { a ->
+            a.detectedDeadlineMillis?.let {
+                DateTimeUtils.formatFullDate(it).contains(q, true) ||
+                    DateTimeUtils.formatShortDate(it).contains(q, true)
+            } == true || a.highlightedDates.contains(q, true)
+        }
+        val analyses = (analysesByText + analysesByDate).distinctBy { it.id }
 
-        val tasksFound = runCatching {
+        val tasksByText = runCatching {
             if (ftsToken.isNotBlank()) taskDao.searchFts(ftsToken) else emptyList()
         }.getOrDefault(emptyList()).ifEmpty { taskDao.searchLike(q) }
+        val tasksByDate = taskDao.getAll().filter { t ->
+            t.dueDateMillis?.let {
+                DateTimeUtils.formatFullDate(it).contains(q, true) ||
+                    DateTimeUtils.formatShortDate(it).contains(q, true)
+            } == true
+        }
+        val tasksFound = (tasksByText + tasksByDate).distinctBy { it.id }
 
         val matchingMediaIds = analyses.map { it.mediaId }.toSet()
         val allActive = mediaDao.getAllActive()
@@ -743,6 +811,7 @@ class GalleryMindRepository @Inject constructor(
         revisionDao.clearAll()
         savedTextDao.clearAll()
         activityLogDao.clearAll()
+        notificationDao.deleteByTypes(listOf("SUGGESTION", "REVISED"))
     }
 
     // --- Explicitly-Labelled Optional Demo Mode ---
@@ -776,9 +845,9 @@ class GalleryMindRepository @Inject constructor(
             )
         }
 
-        // Run REAL ML Kit OCR on generated sample PNG screenshots!
+        // Run REAL ML Kit OCR on generated sample PNG screenshots once (single recompute pass at end!)
         val demoScreenshots = mediaDao.getScreenshots().filter { it.isDemo }
-        demoScreenshots.forEach { analyzeMedia(it.id) }
+        demoScreenshots.forEach { analyzeMedia(it.id, skipRecompute = true) }
 
         // Create initial task from original CV screenshot if none exist
         if (taskDao.getAll().isEmpty()) {
@@ -826,6 +895,7 @@ class GalleryMindRepository @Inject constructor(
 
     suspend fun clearDemoData() = withContext(Dispatchers.IO) {
         mediaDao.deleteDemoItems()
+        revisionDao.deleteOrphaned()
         preferences.setDemoModeLoaded(false)
         recomputeGroupsAndRevisions()
     }
@@ -835,5 +905,105 @@ class GalleryMindRepository @Inject constructor(
         val cacheDir = File(context.cacheDir, "captures")
         val cacheSize = cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         return (if (dbFile.exists()) dbFile.length() else 0L) + cacheSize
+    }
+
+    // --- Opt-in Secure Backend Sync & Optional Gemini Enhancement ---
+    suspend fun setBackendEnabled(enabled: Boolean) = preferences.setBackendEnabled(enabled)
+    suspend fun setBackendUrl(url: String) = preferences.setBackendUrl(url)
+    suspend fun setCloudAiConsent(granted: Boolean) = preferences.setCloudAiConsent(granted)
+
+    suspend fun checkBackendHealth(url: String): Result<BackendHealth> =
+        backendApiClient.checkHealth(url)
+
+    suspend fun connectBackendDevice(url: String): Result<String> {
+        val s = preferences.settings.first()
+        val p = userProfileDao.getProfile()
+        val deviceId = s.backendDeviceId.ifBlank { "gm-${java.util.UUID.randomUUID()}" }
+        return backendApiClient.registerDevice(
+            baseUrl = url,
+            deviceId = deviceId,
+            displayName = p?.displayName ?: s.displayName,
+            role = p?.role ?: s.role
+        ).map { auth ->
+            preferences.setBackendUrl(url)
+            preferences.saveBackendAuth(auth.deviceId, auth.token)
+            preferences.setBackendEnabled(true)
+            auth.deviceId
+        }
+    }
+
+    suspend fun syncWithBackend(): Result<String> = withContext(Dispatchers.IO) {
+        val s = preferences.settings.first()
+        if (!s.backendEnabled || s.backendToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Connect to a backend in Settings first."))
+        }
+        val localTasks = taskDao.getAll()
+        val localEvents = eventDao.getAll()
+        backendApiClient.sync(
+            baseUrl = s.backendUrl,
+            token = s.backendToken,
+            lastSyncedAtMillis = s.lastSyncedAtMillis,
+            tasks = localTasks,
+            events = localEvents
+        ).map { syncRes ->
+            // Merge server updates cleanly via last-write-wins timestamp check
+            val localTaskMap = localTasks.associateBy { it.id }
+            syncRes.serverTasks.forEach { st ->
+                val local = localTaskMap[st.id]
+                if (local == null || st.updatedAt > local.updatedAt) {
+                    taskDao.insert(st)
+                }
+            }
+            val localEventMap = localEvents.associateBy { it.id }
+            syncRes.serverEvents.forEach { se ->
+                val local = localEventMap[se.id]
+                if (local == null || se.createdAt > local.createdAt) {
+                    eventDao.insert(se)
+                }
+            }
+            preferences.setLastSyncedAt(syncRes.serverTimeMillis)
+            "Synced ${syncRes.mergedTaskCount} tasks & ${syncRes.mergedEventCount} events"
+        }
+    }
+
+    suspend fun enhanceAnalysisWithBackend(mediaId: Long): Result<String> = withContext(Dispatchers.IO) {
+        val s = preferences.settings.first()
+        if (!s.backendEnabled || s.backendToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Backend sync is not connected."))
+        }
+        if (!s.cloudAiConsent) {
+            return@withContext Result.failure(IllegalStateException("Enable explicit Cloud AI consent in Settings first."))
+        }
+        val existing = analysisDao.getByMediaId(mediaId)
+            ?: return@withContext Result.failure(IllegalStateException("Run on-device OCR first."))
+        val safeText = contextGuard.maskSensitiveText(existing.normalizedText)
+        val media = mediaDao.getById(mediaId)
+        backendApiClient.enhanceWithAi(
+            baseUrl = s.backendUrl,
+            token = s.backendToken,
+            ocrText = safeText,
+            referenceTimestampMillis = media?.dateTaken ?: System.currentTimeMillis(),
+            consentGranted = true
+        ).map { ai ->
+            val updatedDeadline = runCatching {
+                val dateStr = ai.deadlineIsoDate ?: return@runCatching existing.detectedDeadlineMillis
+                val d = java.time.LocalDate.parse(dateStr)
+                val t = ai.deadlineTime24h?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+                    ?: java.time.LocalTime.of(9, 0)
+                DateTimeUtils.toEpochMillis(d, t)
+            }.getOrDefault(existing.detectedDeadlineMillis)
+            analysisDao.upsert(
+                existing.copy(
+                    suggestedTitle = ai.title.ifBlank { existing.suggestedTitle },
+                    suggestedDescription = ai.description.ifBlank { existing.suggestedDescription },
+                    detectedCategory = ai.category.ifBlank { existing.detectedCategory },
+                    suggestedPriority = ai.priority.ifBlank { existing.suggestedPriority },
+                    detectedDeadlineMillis = updatedDeadline,
+                    hasExplicitTime = ai.deadlineTime24h != null || existing.hasExplicitTime
+                )
+            )
+            val redactedNote = if (ai.sensitiveRedacted) " (sensitive info redacted)" else ""
+            "Enhanced via ${ai.provider}$redactedNote"
+        }
     }
 }

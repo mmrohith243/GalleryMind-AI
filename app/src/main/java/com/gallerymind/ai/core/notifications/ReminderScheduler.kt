@@ -17,12 +17,14 @@ class ReminderScheduler @Inject constructor(
 ) {
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    fun schedule(reminder: ReminderEntity) {
-        if (!reminder.notificationsEnabled || reminder.isCancelled) return
+    fun schedule(reminder: ReminderEntity): Boolean {
+        if (!reminder.notificationsEnabled || reminder.isCancelled) return false
         val now = System.currentTimeMillis()
-        val triggerAt = if (reminder.triggerAtMillis <= now + 1000L) now + 5_000L else reminder.triggerAtMillis
+        // Never fire stale/past reminders immediately (e.g., on reboot or when preset falls in the past)
+        if (reminder.triggerAtMillis <= now - 30_000L) return false
+        val triggerAt = maxOf(reminder.triggerAtMillis, now + 5_000L)
 
-        val requestCode = if (reminder.requestCode != 0) reminder.requestCode else reminder.id.toInt()
+        val requestCode = if (reminder.requestCode != 0) reminder.requestCode else (reminder.id.toInt() + 10_000)
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(NotificationHelper.EXTRA_REMINDER_ID, reminder.id)
             putExtra(NotificationHelper.EXTRA_TASK_ID, reminder.taskId)
@@ -40,19 +42,26 @@ class ReminderScheduler @Inject constructor(
             true
         }
 
-        if (canExact) {
+        return if (canExact) {
             runCatching {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-            }.onFailure {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                true
+            }.getOrElse {
+                runCatching {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                    true
+                }.getOrDefault(false)
             }
         } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                true
+            }.getOrDefault(false)
         }
     }
 
     fun cancel(reminder: ReminderEntity) {
-        val requestCode = if (reminder.requestCode != 0) reminder.requestCode else reminder.id.toInt()
+        val requestCode = if (reminder.requestCode != 0) reminder.requestCode else (reminder.id.toInt() + 10_000)
         val intent = Intent(context, ReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
             context,

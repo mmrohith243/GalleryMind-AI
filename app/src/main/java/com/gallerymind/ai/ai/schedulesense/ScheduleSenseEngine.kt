@@ -134,9 +134,16 @@ class ScheduleSenseEngine @Inject constructor() {
         return if (millis % block == 0L) millis else ((millis / block) + 1) * block
     }
 
+    fun reschedulableEvent(conflict: ScheduleConflict): ScheduleItem? = when {
+        conflict.first.isEvent -> conflict.first
+        conflict.second.isEvent -> conflict.second
+        else -> null
+    }
+
     fun formatSuggestionMessage(conflict: ScheduleConflict): String {
         val start = conflict.suggestedStartMillis ?: return "Consider moving one event to another day."
         val end = conflict.suggestedEndMillis ?: (start + 60L * 60_000L)
-        return "Move ${conflict.first.title} to ${DateTimeUtils.formatTime(start)}.\n${DateTimeUtils.formatHourRange(start, end)} is free."
+        val target = reschedulableEvent(conflict) ?: conflict.first
+        return "Move ${target.title} to ${DateTimeUtils.formatTime(start)}.\n${DateTimeUtils.formatHourRange(start, end)} is free."
     }
 }

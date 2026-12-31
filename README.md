@@ -32,17 +32,36 @@ Designed directly from `GalleryMind-Interactive.zip` (`manifest.json` + `code.js
 ## Project Structure
 
 ```
-com.gallerymind.ai
-├── ai/                # ocr, snapaction, deadlineguard, groupmind, contextguard, schedulesense
-├── core/              # notifications, permissions, utils
-├── data/              # dao, database, entity (16 + 2 FTS4), local (MediaStore + Demo), preferences, repository
-├── di/                # Hilt DatabaseModule & OcrModule
-├── receiver/          # ReminderReceiver, BootCompletedReceiver, NotificationActionReceiver
-├── worker/            # DeadlineMonitorWorker, RescheduleRemindersWorker
-├── ui/                # theme, components, navigation + all 30 screens by feature package
-├── GalleryMindApplication.kt
-└── MainActivity.kt
+GalleryMindAI/
+├── app/               # Native Android Jetpack Compose app (com.gallerymind.ai)
+│   └── src/main/java/com/gallerymind/ai/
+│       ├── ai/        # ocr, snapaction, deadlineguard, groupmind, contextguard, schedulesense
+│       ├── core/      # network (opt-in backend client), notifications, permissions, utils
+│       ├── data/      # dao, database, entity (16 + 2 FTS4), local, preferences, repository
+│       ├── di/        # Hilt DatabaseModule & OcrModule
+│       ├── receiver/  # ReminderReceiver, BootCompletedReceiver, NotificationActionReceiver
+│       ├── worker/    # DeadlineMonitorWorker, RescheduleRemindersWorker
+│       └── ui/        # theme, components, navigation + all 30 screens
+└── backend/           # Optional Kotlin + Ktor + SQLite backend (:backend)
+    ├── Dockerfile
+    ├── .env.example
+    ├── schema.sql
+    └── src/main/kotlin/com/gallerymind/backend/
 ```
+
+## Optional Secure Backend (`:backend`)
+
+All core features stay **100% offline**. When you want cross-device task/event backup or optional Gemini-powered enhancement, run the included Ktor server:
+
+```bash
+# Windows
+gradlew.bat :backend:run
+
+# Run backend integration tests
+gradlew.bat :backend:test
+```
+
+See [backend/README.md](backend/README.md) for environment variables (`GEMINI_API_KEY`, `BACKEND_TOKEN_SECRET`, `RATE_LIMIT_PER_MIN`). No secrets are ever embedded in the APK; the backend enforces explicit `consentGranted=true` and server-side PII redaction before calling Gemini, and falls back to deterministic NLP automatically when no API key is set.
 
 ---
 

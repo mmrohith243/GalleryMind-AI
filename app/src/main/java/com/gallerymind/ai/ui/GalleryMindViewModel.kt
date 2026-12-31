@@ -205,6 +205,12 @@ class GalleryMindViewModel @Inject constructor(
     private val _isLoadingDemo = MutableStateFlow(false)
     val isLoadingDemo: StateFlow<Boolean> = _isLoadingDemo.asStateFlow()
 
+    private val _isSyncingBackend = MutableStateFlow(false)
+    val isSyncingBackend: StateFlow<Boolean> = _isSyncingBackend.asStateFlow()
+
+    private val _backendStatusText = MutableStateFlow<String?>(null)
+    val backendStatusText: StateFlow<String?> = _backendStatusText.asStateFlow()
+
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
@@ -508,5 +514,59 @@ class GalleryMindViewModel @Inject constructor(
     fun clearDemoData() = viewModelScope.launch {
         repository.clearDemoData()
         emitMessage("Demo sample data removed")
+    }
+
+    // --- Opt-in Secure Backend ---
+    fun setBackendEnabled(enabled: Boolean) = viewModelScope.launch { repository.setBackendEnabled(enabled) }
+    fun setBackendUrl(url: String) = viewModelScope.launch { repository.setBackendUrl(url) }
+    fun setCloudAiConsent(granted: Boolean) = viewModelScope.launch { repository.setCloudAiConsent(granted) }
+
+    fun testBackendConnection(url: String) = viewModelScope.launch {
+        _isSyncingBackend.value = true
+        repository.checkBackendHealth(url).onSuccess { health ->
+            val gemini = if (health.geminiConfigured) "Gemini ready" else "Local NLP fallback"
+            val msg = "Connected (v${health.version}, $gemini)"
+            _backendStatusText.value = msg
+            emitMessage(msg)
+        }.onFailure { err ->
+            val msg = "Connection failed: ${err.message ?: "unreachable"}"
+            _backendStatusText.value = msg
+            emitMessage(msg)
+        }
+        _isSyncingBackend.value = false
+    }
+
+    fun connectBackendDevice(url: String) = viewModelScope.launch {
+        _isSyncingBackend.value = true
+        repository.connectBackendDevice(url).onSuccess {
+            _backendStatusText.value = "Device connected (signed token saved)"
+            emitMessage("Backend connected securely")
+        }.onFailure { err ->
+            _backendStatusText.value = "Connect failed: ${err.message ?: "error"}"
+            emitMessage(_backendStatusText.value ?: "Connect failed")
+        }
+        _isSyncingBackend.value = false
+    }
+
+    fun syncWithBackend() = viewModelScope.launch {
+        _isSyncingBackend.value = true
+        repository.syncWithBackend().onSuccess { msg ->
+            _backendStatusText.value = msg
+            emitMessage(msg)
+        }.onFailure { err ->
+            _backendStatusText.value = err.message ?: "Sync failed"
+            emitMessage(_backendStatusText.value ?: "Sync failed")
+        }
+        _isSyncingBackend.value = false
+    }
+
+    fun enhanceWithBackendAi(mediaId: Long) = viewModelScope.launch {
+        _isSyncingBackend.value = true
+        repository.enhanceAnalysisWithBackend(mediaId).onSuccess { msg ->
+            emitMessage(msg)
+        }.onFailure { err ->
+            emitMessage(err.message ?: "Backend AI failed")
+        }
+        _isSyncingBackend.value = false
     }
 }

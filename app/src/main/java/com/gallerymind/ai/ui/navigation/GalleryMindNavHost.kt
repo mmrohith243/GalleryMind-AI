@@ -111,6 +111,8 @@ fun GalleryMindAppRoot(
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncingGallery.collectAsStateWithLifecycle()
     val isLoadingDemo by viewModel.isLoadingDemo.collectAsStateWithLifecycle()
+    val isSyncingBackend by viewModel.isSyncingBackend.collectAsStateWithLifecycle()
+    val backendStatusText by viewModel.backendStatusText.collectAsStateWithLifecycle()
     val pendingSharedMediaId by viewModel.pendingSharedMediaId.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -131,7 +133,7 @@ fun GalleryMindAppRoot(
         navController.navigate(Routes.scanning(mid))
         viewModel.startScan(mid) { doneId ->
             navController.navigate(Routes.snapAction(doneId)) {
-                popUpTo(Routes.scanning(doneId)) { inclusive = true }
+                popUpTo(Routes.SCANNING) { inclusive = true }
             }
         }
     }
@@ -412,7 +414,7 @@ fun GalleryMindAppRoot(
                             navController.navigate(Routes.scanning(id))
                             viewModel.startScan(id) { doneId ->
                                 navController.navigate(Routes.snapAction(doneId)) {
-                                    popUpTo(Routes.scanning(doneId)) { inclusive = true }
+                                    popUpTo(Routes.SCANNING) { inclusive = true }
                                 }
                             }
                         },
@@ -438,7 +440,7 @@ fun GalleryMindAppRoot(
                             navController.navigate(Routes.scanning(id))
                             viewModel.startScan(id) { doneId ->
                                 navController.navigate(Routes.snapAction(doneId)) {
-                                    popUpTo(Routes.scanning(doneId)) { inclusive = true }
+                                    popUpTo(Routes.SCANNING) { inclusive = true }
                                 }
                             }
                         }
@@ -458,7 +460,7 @@ fun GalleryMindAppRoot(
                         onRetry = {
                             viewModel.startScan(mediaId) { doneId ->
                                 navController.navigate(Routes.snapAction(doneId)) {
-                                    popUpTo(Routes.scanning(doneId)) { inclusive = true }
+                                    popUpTo(Routes.SCANNING) { inclusive = true }
                                 }
                             }
                         },
@@ -481,6 +483,8 @@ fun GalleryMindAppRoot(
                         media = media,
                         analysis = analysis,
                         hideSensitivePreviews = settings.hideSensitivePreviews,
+                        backendEnhanceAvailable = settings.backendEnabled && settings.cloudAiConsent && settings.backendToken.isNotBlank(),
+                        isEnhancingBackend = isSyncingBackend,
                         onBack = { navController.popBackStack() },
                         onCreateTask = { id -> navController.navigate(Routes.newTask(mediaId = id)) },
                         onSetReminder = { id ->
@@ -498,10 +502,11 @@ fun GalleryMindAppRoot(
                             navController.navigate(Routes.scanning(id))
                             viewModel.startScan(id) { doneId ->
                                 navController.navigate(Routes.snapAction(doneId)) {
-                                    popUpTo(Routes.scanning(doneId)) { inclusive = true }
+                                    popUpTo(Routes.SCANNING) { inclusive = true }
                                 }
                             }
-                        }
+                        },
+                        onEnhanceWithBackend = { id -> viewModel.enhanceWithBackendAi(id) }
                     )
                 }
 
@@ -545,6 +550,12 @@ fun GalleryMindAppRoot(
                         sourceMedia = srcMedia,
                         sourceAnalysis = srcAnalysis,
                         onBack = { navController.popBackStack() },
+                        onViewMyTasks = {
+                            navController.navigate(Routes.MY_TASKS) {
+                                popUpTo(Routes.NEW_TASK) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
                         onSaveTask = { entity, onCreated ->
                             if (existing != null) {
                                 viewModel.updateTask(entity) { onCreated(entity.id) }
@@ -552,7 +563,11 @@ fun GalleryMindAppRoot(
                                 viewModel.createTask(entity, onCreated)
                             }
                         },
-                        onOpenReminderForTask = { id -> navController.navigate(Routes.setReminder(id)) },
+                        onOpenReminderForTask = { id ->
+                            navController.navigate(Routes.setReminder(id)) {
+                                popUpTo(Routes.NEW_TASK) { inclusive = true }
+                            }
+                        },
                         onOpenPhoto = { id -> navController.navigate(Routes.photoViewer(id)) }
                     )
                 }
@@ -614,7 +629,7 @@ fun GalleryMindAppRoot(
                     arguments = listOf(navArgument("taskId") { type = NavType.LongType })
                 ) { entry ->
                     val taskId = entry.arguments?.getLong("taskId") ?: -1L
-                    val task = tasks.firstOrNull { it.id == taskId } ?: tasks.firstOrNull()
+                    val task = tasks.firstOrNull { it.id == taskId }
                     SetReminderScreen(
                         task = task,
                         hideSensitivePreviews = settings.hideSensitivePreviews,
@@ -785,6 +800,8 @@ fun GalleryMindAppRoot(
                         mediaStorageBytes = totalMediaSizeBytes,
                         analysisStorageBytes = remember(analysedCount) { viewModel.getAnalysisStorageBytes() },
                         isLoadingDemo = isLoadingDemo,
+                        isSyncingBackend = isSyncingBackend,
+                        backendStatusText = backendStatusText,
                         onBack = { navController.popBackStack() },
                         onOpenPrivacy = { navController.navigate(Routes.CONTEXT_GUARD) },
                         onSetThemeMode = { viewModel.setThemeMode(it) },
@@ -797,6 +814,11 @@ fun GalleryMindAppRoot(
                         onSetConflictAlerts = { viewModel.setConflictAlerts(it) },
                         onSetHideSensitive = { viewModel.setHideSensitivePreviews(it) },
                         onClearAnalysisHistory = { viewModel.deleteAnalysisHistory() },
+                        onSetBackendEnabled = { viewModel.setBackendEnabled(it) },
+                        onSetCloudAiConsent = { viewModel.setCloudAiConsent(it) },
+                        onTestBackend = { viewModel.testBackendConnection(it) },
+                        onConnectBackend = { viewModel.connectBackendDevice(it) },
+                        onSyncBackend = { viewModel.syncWithBackend() },
                         onLoadDemoMode = { viewModel.loadDemoDataset() },
                         onClearDemoMode = { viewModel.clearDemoData() }
                     )

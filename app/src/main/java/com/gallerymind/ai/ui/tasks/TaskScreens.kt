@@ -74,6 +74,7 @@ fun NewTaskScreen(
     sourceMedia: MediaItemEntity?,
     sourceAnalysis: ScreenshotAnalysisEntity?,
     onBack: () -> Unit,
+    onViewMyTasks: () -> Unit = onBack,
     onSaveTask: (TaskEntity, (Long) -> Unit) -> Unit,
     onOpenReminderForTask: (Long) -> Unit,
     onOpenPhoto: (Long) -> Unit,
@@ -281,7 +282,7 @@ fun NewTaskScreen(
             secondaryText = "Customise Reminder",
             onPrimary = {
                 savedTaskId = null
-                onBack()
+                onViewMyTasks()
             },
             onDismiss = {
                 savedTaskId = null
@@ -657,7 +658,26 @@ fun SetReminderScreen(
     val context = LocalContext.current
     val colors = GalleryMindTokens.colors
 
-    val dueMillis = task?.dueDateMillis ?: DateTimeUtils.toEpochMillis(LocalDate.now().plusDays(1), LocalTime.of(17, 0))
+    if (task == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+        ) {
+            CustomTopAppBar(title = "Set reminder", onBack = onBack)
+            Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    title = "Task not found",
+                    subtitle = "Choose an existing task from My Tasks to schedule a reminder.",
+                    actionText = "Go Back",
+                    onAction = onBack
+                )
+            }
+        }
+        return
+    }
+
+    val dueMillis = task.dueDateMillis ?: DateTimeUtils.toEpochMillis(LocalDate.now().plusDays(1), LocalTime.of(17, 0))
     val dueDate = DateTimeUtils.epochToLocalDate(dueMillis)
     val dueTime = DateTimeUtils.epochToLocalTime(dueMillis)
 
@@ -768,6 +788,15 @@ fun SetReminderScreen(
                 backgroundColor = colors.lavender,
                 showChevron = false
             )
+
+            val previewTriggerMillis = DateTimeUtils.toEpochMillis(reminderDate, reminderTime)
+            if (previewTriggerMillis < System.currentTimeMillis()) {
+                Text(
+                    text = "⚠ Selected reminder time is in the past. Choose a future date/time so Android can schedule an alert.",
+                    style = GmType.Caption,
+                    color = colors.warning
+                )
+            }
 
             PrimaryButton(
                 text = "Save reminder",

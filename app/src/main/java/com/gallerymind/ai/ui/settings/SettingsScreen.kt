@@ -24,6 +24,7 @@ import com.gallerymind.ai.data.preferences.UserSettings
 import com.gallerymind.ai.ui.components.ActionRow
 import com.gallerymind.ai.ui.components.ButtonVisualState
 import com.gallerymind.ai.ui.components.ConfirmationDialog
+import com.gallerymind.ai.ui.components.CustomTextField
 import com.gallerymind.ai.ui.components.CustomTopAppBar
 import com.gallerymind.ai.ui.components.GmFilterChip
 import com.gallerymind.ai.ui.components.InfoOverlayDialog
@@ -43,6 +44,8 @@ fun SettingsScreen(
     mediaStorageBytes: Long,
     analysisStorageBytes: Long,
     isLoadingDemo: Boolean,
+    isSyncingBackend: Boolean = false,
+    backendStatusText: String? = null,
     onBack: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -55,10 +58,16 @@ fun SettingsScreen(
     onSetConflictAlerts: (Boolean) -> Unit,
     onSetHideSensitive: (Boolean) -> Unit,
     onClearAnalysisHistory: () -> Unit,
+    onSetBackendEnabled: (Boolean) -> Unit = {},
+    onSetCloudAiConsent: (Boolean) -> Unit = {},
+    onTestBackend: (String) -> Unit = {},
+    onConnectBackend: (String) -> Unit = {},
+    onSyncBackend: () -> Unit = {},
     onLoadDemoMode: () -> Unit,
     onClearDemoMode: () -> Unit,
 ) {
     val colors = GalleryMindTokens.colors
+    var backendUrlInput by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -153,6 +162,63 @@ fun SettingsScreen(
             }
             item {
                 ActionRow(title = "About GalleryMind AI", subtitle = "Version ${BuildConfig.VERSION_NAME}", icon = GmIcons.Logo, onClick = { showAboutDialog = true })
+            }
+
+            item { SectionHeader(title = "Cloud Sync & Optional AI Backend") }
+            item {
+                ActionRow(
+                    title = "Enable optional backend",
+                    subtitle = if (settings.backendToken.isNotBlank()) "Connected to ${settings.backendUrl}" else "Disabled by default (100% offline)",
+                    icon = GmIcons.Shield,
+                    toggleChecked = settings.backendEnabled,
+                    onToggleChange = onSetBackendEnabled
+                )
+            }
+            item {
+                CustomTextField(
+                    label = "Self-hosted backend URL",
+                    value = backendUrlInput,
+                    onValueChange = { backendUrlInput = it },
+                    placeholder = "http://10.0.2.2:8080"
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SecondaryButton(
+                        text = if (isSyncingBackend) "Working..." else "Test",
+                        state = if (isSyncingBackend) ButtonVisualState.LOADING else ButtonVisualState.DEFAULT,
+                        onClick = { onTestBackend(backendUrlInput) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = if (settings.backendToken.isNotBlank()) "Reconnect" else "Connect",
+                        onClick = { onConnectBackend(backendUrlInput) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (settings.backendEnabled && settings.backendToken.isNotBlank()) {
+                item {
+                    SecondaryButton(
+                        text = if (isSyncingBackend) "Syncing..." else "Sync tasks & events now",
+                        state = if (isSyncingBackend) ButtonVisualState.LOADING else ButtonVisualState.DEFAULT,
+                        onClick = onSyncBackend
+                    )
+                }
+            }
+            item {
+                ActionRow(
+                    title = "Allow redacted OCR for AI",
+                    subtitle = "Explicit consent before sending text to backend",
+                    icon = GmIcons.Scan,
+                    toggleChecked = settings.cloudAiConsent,
+                    onToggleChange = onSetCloudAiConsent
+                )
+            }
+            if (!backendStatusText.isNullOrBlank()) {
+                item {
+                    Text(backendStatusText, style = GmType.Caption, color = colors.primaryBlue)
+                }
             }
 
             item { SectionHeader(title = "Demo mode (Optional)") }

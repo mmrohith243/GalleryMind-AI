@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gallerymind.ai.ui.theme.ThemeMode
@@ -30,6 +31,12 @@ data class UserSettings(
     val conflictAlertsEnabled: Boolean = true,
     val hideSensitivePreviews: Boolean = false,
     val demoModeLoaded: Boolean = false,
+    val backendEnabled: Boolean = false,
+    val backendUrl: String = "http://10.0.2.2:8080",
+    val backendDeviceId: String = "",
+    val backendToken: String = "",
+    val cloudAiConsent: Boolean = false,
+    val lastSyncedAtMillis: Long = 0L,
 )
 
 @Singleton
@@ -50,6 +57,12 @@ class AppPreferences @Inject constructor(
         val CONFLICT_ALERTS = booleanPreferencesKey("conflict_alerts")
         val HIDE_SENSITIVE = booleanPreferencesKey("hide_sensitive_previews")
         val DEMO_MODE_LOADED = booleanPreferencesKey("demo_mode_loaded")
+        val BACKEND_ENABLED = booleanPreferencesKey("backend_enabled")
+        val BACKEND_URL = stringPreferencesKey("backend_url")
+        val BACKEND_DEVICE_ID = stringPreferencesKey("backend_device_id")
+        val BACKEND_TOKEN = stringPreferencesKey("backend_token")
+        val CLOUD_AI_CONSENT = booleanPreferencesKey("cloud_ai_consent")
+        val LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -69,6 +82,12 @@ class AppPreferences @Inject constructor(
             conflictAlertsEnabled = prefs[Keys.CONFLICT_ALERTS] ?: true,
             hideSensitivePreviews = prefs[Keys.HIDE_SENSITIVE] ?: false,
             demoModeLoaded = prefs[Keys.DEMO_MODE_LOADED] ?: false,
+            backendEnabled = prefs[Keys.BACKEND_ENABLED] ?: false,
+            backendUrl = prefs[Keys.BACKEND_URL] ?: "http://10.0.2.2:8080",
+            backendDeviceId = prefs[Keys.BACKEND_DEVICE_ID] ?: "",
+            backendToken = prefs[Keys.BACKEND_TOKEN] ?: "",
+            cloudAiConsent = prefs[Keys.CLOUD_AI_CONSENT] ?: false,
+            lastSyncedAtMillis = prefs[Keys.LAST_SYNCED_AT] ?: 0L,
         )
     }
 
@@ -121,5 +140,28 @@ class AppPreferences @Inject constructor(
 
     suspend fun setDemoModeLoaded(loaded: Boolean) {
         context.dataStore.edit { it[Keys.DEMO_MODE_LOADED] = loaded }
+    }
+
+    suspend fun setBackendEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKEND_ENABLED] = enabled }
+    }
+
+    suspend fun setBackendUrl(url: String) {
+        context.dataStore.edit { it[Keys.BACKEND_URL] = url.trim() }
+    }
+
+    suspend fun saveBackendAuth(deviceId: String, token: String) {
+        context.dataStore.edit {
+            it[Keys.BACKEND_DEVICE_ID] = deviceId
+            it[Keys.BACKEND_TOKEN] = token
+        }
+    }
+
+    suspend fun setCloudAiConsent(granted: Boolean) {
+        context.dataStore.edit { it[Keys.CLOUD_AI_CONSENT] = granted }
+    }
+
+    suspend fun setLastSyncedAt(timestampMillis: Long) {
+        context.dataStore.edit { it[Keys.LAST_SYNCED_AT] = timestampMillis }
     }
 }

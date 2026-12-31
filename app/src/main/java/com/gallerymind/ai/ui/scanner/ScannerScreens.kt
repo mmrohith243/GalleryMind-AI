@@ -514,12 +514,15 @@ fun SnapActionResultScreen(
     media: MediaItemEntity?,
     analysis: ScreenshotAnalysisEntity?,
     hideSensitivePreviews: Boolean,
+    backendEnhanceAvailable: Boolean = false,
+    isEnhancingBackend: Boolean = false,
     onBack: () -> Unit,
     onCreateTask: (Long) -> Unit,
     onSetReminder: (Long) -> Unit,
     onViewExtractedText: (Long) -> Unit,
     onDismissSuggestion: (Long) -> Unit,
     onRescan: (Long) -> Unit,
+    onEnhanceWithBackend: (Long) -> Unit = {},
 ) {
     val colors = GalleryMindTokens.colors
     Column(
@@ -633,6 +636,14 @@ fun SnapActionResultScreen(
                 text = "View extracted text",
                 onClick = { onViewExtractedText(analysis.mediaId) }
             )
+            if (backendEnhanceAvailable) {
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton(
+                    text = if (isEnhancingBackend) "Enhancing via backend..." else "Enhance with Backend AI",
+                    state = if (isEnhancingBackend) ButtonVisualState.LOADING else ButtonVisualState.DEFAULT,
+                    onClick = { onEnhanceWithBackend(analysis.mediaId) }
+                )
+            }
             Spacer(Modifier.height(10.dp))
             SecondaryButton(
                 text = "Dismiss suggestion",

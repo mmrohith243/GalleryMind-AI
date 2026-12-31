@@ -103,6 +103,12 @@ interface MediaDao {
 
     @Query("DELETE FROM media_items WHERE isDemo = 1")
     suspend fun deleteDemoItems()
+
+    @Query("SELECT * FROM media_items WHERE sourceOrigin = 'MEDIASTORE' AND isDeleted = 0")
+    suspend fun getMediaStoreItems(): List<MediaItemEntity>
+
+    @Query("DELETE FROM media_items WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }
 
 @Dao
@@ -287,6 +293,9 @@ interface EventDao {
     @Update
     suspend fun update(event: EventEntity)
 
+    @Query("DELETE FROM events")
+    suspend fun clearAll()
+
     @Delete
     suspend fun delete(event: EventEntity)
 }
@@ -367,6 +376,9 @@ interface NotificationDao {
 
     @Query("DELETE FROM notifications")
     suspend fun clearAll()
+
+    @Query("DELETE FROM notifications WHERE type IN (:types)")
+    suspend fun deleteByTypes(types: List<String>)
 }
 
 @Dao
@@ -418,6 +430,9 @@ interface RevisionDao {
 
     @Query("DELETE FROM deadline_revisions")
     suspend fun clearAll()
+
+    @Query("DELETE FROM deadline_revisions WHERE originalMediaId NOT IN (SELECT id FROM media_items) OR revisedMediaId NOT IN (SELECT id FROM media_items)")
+    suspend fun deleteOrphaned()
 }
 
 @Dao

@@ -180,4 +180,29 @@ class AiModulesUnitTest {
         val suggestedStart = java.time.Instant.ofEpochMilli(c.suggestedStartMillis!!).atZone(zone).toLocalTime()
         assertEquals(LocalTime.of(11, 30), suggestedStart)
     }
+
+    @Test
+    fun scheduleSense_reschedulesSecondEventWhenFirstIsTask() {
+        val engine = ScheduleSenseEngine()
+        val today = LocalDate.of(2027, 1, 17)
+        val task = TaskEntity(
+            id = 10,
+            title = "Submit Quiz",
+            dueDateMillis = LocalDateTime.of(today, LocalTime.of(10, 0)).atZone(zone).toInstant().toEpochMilli(),
+            hasTime = true
+        )
+        val event = EventEntity(
+            id = 20,
+            title = "Team Sync",
+            startMillis = LocalDateTime.of(today, LocalTime.of(10, 15)).atZone(zone).toInstant().toEpochMilli(),
+            endMillis = LocalDateTime.of(today, LocalTime.of(11, 0)).atZone(zone).toInstant().toEpochMilli()
+        )
+
+        val conflicts = engine.detectConflicts(listOf(event), listOf(task), zone)
+        assertEquals(1, conflicts.size)
+        val movable = engine.reschedulableEvent(conflicts.first())
+        assertNotNull(movable)
+        assertEquals(20L, movable?.id)
+        assertTrue(engine.formatSuggestionMessage(conflicts.first()).contains("Team Sync"))
+    }
 }

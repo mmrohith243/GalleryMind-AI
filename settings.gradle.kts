@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "GalleryMindAI"
 include(":app")
+include(":backend")
